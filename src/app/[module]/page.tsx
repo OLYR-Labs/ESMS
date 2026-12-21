@@ -146,7 +146,7 @@ export default async function ModulePage({params}:{params:Promise<{module:string
         </section>
         <p className="mt-7 text-xs text-[var(--muted)]">ESMS · Elisha Sweets · LKR · Asia/Colombo</p>
       </main>
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[var(--border)] bg-white/95 px-1 py-2 backdrop-blur lg:hidden">{nav.slice(0,5).map(([label,href,NavIcon])=><Link key={href} href={href} className={`flex flex-col items-center gap-1 py-1 text-[10px] ${href===`/${module}`?"font-semibold text-[var(--brand)]":"text-[var(--muted)]"}`}><NavIcon size={18}/>{label}</Link>)}</nav>
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[var(--border)] bg-white/95 px-1 py-2 backdrop-blur lg:hidden">{nav.filter(([label])=>["Overview","Sales","Products","Inventory"].includes(label)).map(([label,href,NavIcon])=><Link key={href} href={href} className={`flex flex-col items-center gap-1 py-1 text-[10px] ${href===`/${module}`?"font-semibold text-[var(--brand)]":"text-[var(--muted)]"}`}><NavIcon size={18}/>{label}</Link>)}<Link href="/more" className="flex flex-col items-center gap-1 py-1 text-[10px] text-[var(--muted)]"><Plus size={18}/>More</Link></nav>
     </div>
   </div>;
 }
