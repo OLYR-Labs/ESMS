@@ -70,12 +70,15 @@ export async function createSupplier(form: FormData) {
 export async function createExpense(form: FormData) {
   const user = await requireManager();
   const category = required(form,"category");
+  const allowedCategories = ["Raw materials","Packaging","Wages & salaries","Transport & fuel","Vehicle maintenance","Utilities (electricity/water)","Rent","Repairs & maintenance","Equipment","Telephone & internet","Marketing & advertising","Office supplies","Bank charges","Taxes & licences","Meals & refreshments","Other"];
+  if (!allowedCategories.includes(category)) throw new Error("Choose a valid expense category.");
   const description = required(form,"description");
   const amountValue = amount(form,"amount");
   if (amountValue <= 0) throw new Error("Expense must be greater than zero.");
   const paidTo = required(form,"paid_to");
   const expenseDate = value(form,"expense_date") || new Date().toISOString().slice(0,10);
   const paymentMethod = value(form,"payment_method") || "cash";
+  if (!["cash","bank_transfer","card","other"].includes(paymentMethod)) throw new Error("Choose a valid payment method.");
   const referenceNumber = value(form,"reference_number") || null;
   const result = await db.query(
     `insert into expenses (expense_number,category,description,amount,expense_date,payment_method,notes,created_by,paid_to,reference_number)
