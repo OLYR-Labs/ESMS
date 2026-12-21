@@ -60,6 +60,9 @@ const definitions: Record<string,{title:string;description:string;icon:typeof Wa
     union all
     select p.payment_number,'Customer payment',coalesce(s.invoice_number,'On-account payment'),p.amount::text,p.payment_date::date,p.method,'Receipt'
     from payments p left join sales s on s.id=p.sale_id
+    union all
+    select sp.payment_number,'Supplier payment',coalesce(pu.purchase_number,'On-account payment'),sp.amount::text,sp.payment_date::date,sp.method,'Supplier payment'
+    from supplier_payments sp left join purchases pu on pu.id=sp.purchase_id
     order by date desc limit 150`},
   routes:{title:"Delivery routes",description:"Organise shop visits and delivery stops by route.",icon:Route,query:`
     select r.id::text,r.name,r.description,count(rs.id)::text stops,r.is_active
