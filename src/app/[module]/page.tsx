@@ -5,6 +5,7 @@ import {
   Factory, Package, Plus, Route, ShoppingBag, Truck, Users, Wallet,
 } from "lucide-react";
 import { db } from "@/lib/db";
+import SignOutButton from "@/components/sign-out-button";
 import {
   adjustStock, assignRouteStop, createCustomer, createExpense, createProduct,
   createProductionBatch, createRecipe, createRoute, createSale, createSupplier,
@@ -119,7 +120,7 @@ export default async function ModulePage({params}:{params:Promise<{module:string
       <div className="mt-auto border-t border-[var(--border)] p-4 text-xs text-[var(--muted)]">Sri Lanka · LKR · Asia/Colombo</div>
     </aside>
     <div className="lg:pl-64">
-      <header className="sticky top-0 z-10 flex h-[68px] items-center justify-between border-b border-[var(--border)] bg-white/95 px-4 backdrop-blur sm:px-7"><Link href="/" className="inline-flex items-center gap-2 text-sm text-[var(--muted)] lg:hidden"><ArrowLeft size={17}/> ESMS</Link><p className="hidden text-sm font-semibold lg:block">Elisha Sweets / {definition.title}</p><span className="text-xs text-[var(--muted)]">Private workspace</span></header>
+      <header className="sticky top-0 z-10 flex h-[68px] items-center justify-between border-b border-[var(--border)] bg-white/95 px-4 backdrop-blur sm:px-7"><Link href="/" className="inline-flex items-center gap-2 text-sm text-[var(--muted)] lg:hidden"><ArrowLeft size={17}/> ESMS</Link><p className="hidden text-sm font-semibold lg:block">Elisha Sweets / {definition.title}</p><div className="flex items-center gap-3"><span className="hidden text-xs text-[var(--muted)] sm:block">Private workspace</span><SignOutButton/></div></header>
       <main className="mx-auto max-w-[1500px] px-4 py-6 sm:px-7 sm:py-8">
         <div className="flex items-start gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#eaf4ef] text-[var(--brand)]"><Icon size={21}/></span><div><p className="text-xs font-semibold uppercase tracking-[.13em] text-[var(--brand)]">Elisha Sweets · Workspace</p><h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{definition.title}</h1><p className="mt-1 text-sm text-[var(--muted)]">{definition.description}</p></div></div>
 
