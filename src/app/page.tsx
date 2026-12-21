@@ -2,7 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Boxes, ChartNoAxesCombined,
-  ClipboardList, CreditCard, Factory, Package, Route, ShoppingBag,
+  ClipboardList, CreditCard, Factory, Package, Route, ShoppingBag, Truck,
   Wallet, Users, CircleAlert, Plus, CalendarDays, ChevronRight,
 } from "lucide-react";
 import { auth } from "@/lib/auth";
@@ -38,6 +38,7 @@ const navigation = [
   { label: "Overview", href: "/", icon: ChartNoAxesCombined },
   { label: "Sales", href: "/sales", icon: ShoppingBag },
   { label: "Products", href: "/products", icon: Package },
+  { label: "Purchases", href: "/purchases", icon: Truck },
   { label: "Inventory", href: "/inventory", icon: Boxes },
   { label: "Production", href: "/production", icon: Factory },
   { label: "Customers", href: "/customers", icon: Users },
