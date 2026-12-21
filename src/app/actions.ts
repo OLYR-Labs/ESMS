@@ -136,7 +136,6 @@ export async function createSale(form: FormData) {
     await client.query("begin");
     const uniqueIds = [...new Set(items.map(item=>item.productId))].sort();
     const products = new Map<string,{cost_price:string;name:string}>();
-    const stock = new Map<string,{locationId:string;quantity:number}>();
     const location = await client.query("select id from stock_locations where name='Main Warehouse' and is_active=true limit 1");
     if (!location.rowCount) throw new Error("Main Warehouse is missing.");
     const locationId = location.rows[0].id as string;
@@ -149,7 +148,6 @@ export async function createSale(form: FormData) {
       const requested = items.filter(item=>item.productId===productId).reduce((sum,item)=>sum+item.quantity,0);
       const available = Number(balance.rows[0].quantity);
       if (available < requested) throw new Error(`Insufficient stock for ${product.rows[0].name}. Available: ${available}.`);
-      stock.set(productId,{locationId,quantity:available});
     }
     if (customerId) {
       const customer = await client.query("select id,credit_limit,opening_balance from customers where id=$1 and is_active=true for update",[customerId]);
@@ -360,7 +358,7 @@ export async function receivePurchase(form: FormData) {
       const oldQuantity = Number(oldBalance.rows[0].quantity);
       const oldCost = costSnapshots.get(item.productId) ?? 0;
       const weightedCost = oldQuantity+item.quantity>0 ? ((oldQuantity*oldCost)+(item.quantity*item.unitCost))/(oldQuantity+item.quantity) : item.unitCost;
-      const purchaseItem = await client.query(
+      await client.query(
         "insert into purchase_items (purchase_id,product_id,quantity,unit_cost,line_total) values ($1,$2,$3,$4,$5) returning id",
         [purchase.rows[0].id,item.productId,item.quantity,item.unitCost,item.quantity*item.unitCost],
       );
