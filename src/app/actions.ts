@@ -1,0 +1,279 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { db } from "@/lib/db";
+import { requireManager, requireWorkspaceUser } from "@/lib/workspace";
+
+function value(form: FormData, key: string) {
+  return String(form.get(key) ?? "").trim();
+}
+function amount(form: FormData, key: string, required = true) {
+  const raw = value(form, key);
+  if (!raw && !required) return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`Enter a valid value for ${key.replaceAll("_", " ")}.`);
+  return n;
+}
+function required(form: FormData, key: string) {
+  const v = value(form, key);
+  if (!v) throw new Error(`Please enter ${key.replaceAll("_", " ")}.`);
+  return v;
+}
+async function audit(client: { query: (sql: string, values?: unknown[]) => Promise<unknown> }, actor: string, action: string, type: string, id: string, details: object = {}) {
+  await client.query(
+    "insert into audit_logs (actor_id, action, entity_type, entity_id, details) values ($1,$2,$3,$4,$5::jsonb)",
+    [actor, action, type, id, JSON.stringify(details)],
+  );
+}
+
+export async function createProduct(form: FormData) {
+  const user = await requireManager();
+  const name = required(form, "name");
+  const sku = value(form, "sku") || null;
+  const productType = value(form, "product_type") || "finished";
+  const unit = value(form, "unit") || "piece";
+  const salePrice = amount(form, "sale_price", false);
+  const costPrice = amount(form, "cost_price", false);
+  const reorder = amount(form, "reorder_level", false);
+  const result = await db.query(
+    `insert into products (sku,name,product_type,unit,sale_price,cost_price,reorder_level)
+     values ($1,$2,$3,$4,$5,$6,$7) returning id`,
+    [sku,name,productType,unit,salePrice,costPrice,reorder],
+  );
+  await audit(db, user.id, "product.created", "product", result.rows[0].id, { name, sku });
+  revalidatePath("/"); revalidatePath("/products"); revalidatePath("/inventory");
+}
+
+export async function createCustomer(form: FormData) {
+  const user = await requireManager();
+  const name = required(form, "name");
+  const result = await db.query(
+    `insert into customers (name,customer_type,phone,address,credit_limit,opening_balance,notes)
+     values ($1,$2,$3,$4,$5,$6,$7) returning id`,
+    [name,value(form,"customer_type") || "wholesale",value(form,"phone") || null,value(form,"address") || null,amount(form,"credit_limit",false),amount(form,"opening_balance",false),value(form,"notes") || null],
+  );
+  await audit(db,user.id,"customer.created","customer",result.rows[0].id,{name});
+  revalidatePath("/customers"); revalidatePath("/");
+}
+
+export async function createSupplier(form: FormData) {
+  const user = await requireManager();
+  const name = required(form,"name");
+  const result = await db.query(
+    "insert into suppliers (name,contact_person,phone,address,notes) values ($1,$2,$3,$4,$5) returning id",
+    [name,value(form,"contact_person") || null,value(form,"phone") || null,value(form,"address") || null,value(form,"notes") || null],
+  );
+  await audit(db,user.id,"supplier.created","supplier",result.rows[0].id,{name});
+  revalidatePath("/suppliers");
+}
+
+export async function createExpense(form: FormData) {
+  const user = await requireWorkspaceUser();
+  const category = required(form,"category");
+  const description = required(form,"description");
+  const amountValue = amount(form,"amount");
+  if (amountValue <= 0) throw new Error("Expense must be greater than zero.");
+  const result = await db.query(
+    `insert into expenses (expense_number,category,description,amount,expense_date,payment_method,notes,created_by)
+     values ($1,$2,$3,$4,coalesce(nullif($5,'' )::date,current_date),$6,$7,$8) returning id`,
+    [`EXP-${Date.now()}`,category,description,amountValue,value(form,"expense_date"),value(form,"payment_method") || "cash",value(form,"notes") || null,user.id],
+  );
+  await audit(db,user.id,"expense.created","expense",result.rows[0].id,{amount:amountValue,category});
+  revalidatePath("/finance"); revalidatePath("/reports"); revalidatePath("/");
+}
+
+export async function adjustStock(form: FormData) {
+  const user = await requireManager();
+  const productId = required(form,"product_id");
+  const qty = amount(form,"quantity");
+  if (qty <= 0) throw new Error("Quantity must be greater than zero.");
+  const direction = value(form,"direction") === "out" ? -1 : 1;
+  const note = required(form,"notes");
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const location = await client.query("select id from stock_locations where name='Main Warehouse' and is_active=true limit 1");
+    if (!location.rowCount) throw new Error("Main Warehouse is missing. Apply the operational database migration.");
+    const locationId = location.rows[0].id;
+    const product = await client.query("select id,cost_price from products where id=$1 and is_active=true for update",[productId]);
+    if (!product.rowCount) throw new Error("Select a valid active product.");
+    await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,0) on conflict (product_id,location_id) do nothing",[productId,locationId]);
+    const balance = await client.query("select quantity from inventory_balances where product_id=$1 and location_id=$2 for update",[productId,locationId]);
+    const next = Number(balance.rows[0].quantity) + direction * qty;
+    if (next < 0) throw new Error("This adjustment would make stock negative.");
+    await client.query("update inventory_balances set quantity=$1,updated_at=now() where product_id=$2 and location_id=$3",[next,productId,locationId]);
+    await client.query(
+      "insert into stock_movements (product_id,location_id,movement_type,quantity,unit_cost,notes,created_by) values ($1,$2,$3,$4,$5,$6,$7)",
+      [productId,locationId,direction > 0 ? "adjustment_in" : "adjustment_out",qty,product.rows[0].cost_price,note,user.id],
+    );
+    await audit(client,user.id,"stock.adjusted","product",productId,{quantity:qty,direction:direction > 0 ? "in" : "out",notes:note});
+    await client.query("commit");
+  } catch (error) { await client.query("rollback"); throw error; }
+  finally { client.release(); }
+  revalidatePath("/inventory"); revalidatePath("/"); revalidatePath("/products");
+}
+
+export async function createSale(form: FormData) {
+  const user = await requireWorkspaceUser();
+  const productId = required(form,"product_id");
+  const qty = amount(form,"quantity");
+  const unitPrice = amount(form,"unit_price");
+  const paid = amount(form,"amount_paid",false);
+  const customerId = value(form,"customer_id") || null;
+  const discount = amount(form,"discount",false);
+  if (qty <= 0 || unitPrice <= 0) throw new Error("Quantity and unit price must be greater than zero.");
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const product = await client.query("select id,name,cost_price,sale_price from products where id=$1 and is_active=true for update",[productId]);
+    if (!product.rowCount) throw new Error("Select a valid active product.");
+    const location = await client.query("select id from stock_locations where name='Main Warehouse' and is_active=true limit 1");
+    if (!location.rowCount) throw new Error("Main Warehouse is missing.");
+    const locationId = location.rows[0].id;
+    await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,0) on conflict (product_id,location_id) do nothing",[productId,locationId]);
+    const balance = await client.query("select quantity from inventory_balances where product_id=$1 and location_id=$2 for update",[productId,locationId]);
+    if (Number(balance.rows[0].quantity) < qty) throw new Error(`Insufficient stock. Available: ${balance.rows[0].quantity}.`);
+    if (customerId) {
+      const customer = await client.query("select id from customers where id=$1 and is_active=true",[customerId]);
+      if (!customer.rowCount) throw new Error("Select a valid customer.");
+    }
+    const subtotal = qty * unitPrice;
+    const total = Math.max(0,subtotal-discount);
+    if (discount > subtotal) throw new Error("Discount cannot exceed the subtotal.");
+    if (paid > total) throw new Error("Amount paid cannot exceed the invoice total.");
+    const invoice = `ES-${new Date().toISOString().slice(0,10).replaceAll("-","")}-${Math.random().toString(36).slice(2,7).toUpperCase()}`;
+    const sale = await client.query(
+      `insert into sales (invoice_number,customer_id,sale_type,status,subtotal,discount,total,amount_paid,created_by)
+       values ($1,$2,$3,'completed',$4,$5,$6,$7,$8) returning id`,
+      [invoice,customerId,value(form,"sale_type") || "retail",subtotal,discount,total,paid,user.id],
+    );
+    await client.query("insert into sale_items (sale_id,product_id,quantity,unit_price,unit_cost,line_total) values ($1,$2,$3,$4,$5,$6)",
+      [sale.rows[0].id,productId,qty,unitPrice,product.rows[0].cost_price,total]);
+    await client.query("update inventory_balances set quantity=quantity-$1,updated_at=now() where product_id=$2 and location_id=$3",[qty,productId,locationId]);
+    await client.query(
+      "insert into stock_movements (product_id,location_id,movement_type,quantity,unit_cost,reference_type,reference_id,created_by) values ($1,$2,'sale',$3,$4,'sale',$5,$6)",
+      [productId,locationId,qty,product.rows[0].cost_price,sale.rows[0].id,user.id],
+    );
+    if (paid > 0) await client.query(
+      "insert into payments (payment_number,customer_id,sale_id,amount,method,received_by) values ($1,$2,$3,$4,$5,$6)",
+      [`PAY-${Date.now()}`,customerId,sale.rows[0].id,paid,value(form,"payment_method") || "cash",user.id],
+    );
+    await audit(client,user.id,"sale.completed","sale",sale.rows[0].id,{invoice,total,paid});
+    await client.query("commit");
+  } catch (error) { await client.query("rollback"); throw error; }
+  finally { client.release(); }
+  revalidatePath("/"); revalidatePath("/sales"); revalidatePath("/inventory"); revalidatePath("/customers"); revalidatePath("/reports");
+}
+
+export async function createProductionBatch(form: FormData) {
+  const user = await requireManager();
+  const productId = required(form,"product_id");
+  const qty = amount(form,"quantity");
+  if (qty <= 0) throw new Error("Production quantity must be greater than zero.");
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const product = await client.query("select id,cost_price from products where id=$1 and product_type='finished' and is_active=true for update",[productId]);
+    if (!product.rowCount) throw new Error("Choose an active finished product.");
+    const recipe = await client.query("select id,batch_output from recipes where product_id=$1 and is_active=true",[productId]);
+    if (!recipe.rowCount) throw new Error("Create an active recipe for this product before recording production.");
+    const location = await client.query("select id from stock_locations where name='Main Warehouse' and is_active=true limit 1");
+    if (!location.rowCount) throw new Error("Main Warehouse is missing.");
+    const locationId = location.rows[0].id;
+    const batchNumber = `PRD-${Date.now()}`;
+    const batch = await client.query(
+      `insert into production_batches (batch_number,product_id,location_id,planned_quantity,produced_quantity,status,created_by,completed_at)
+       values ($1,$2,$3,$4,$4,'completed',$5,now()) returning id`,
+      [batchNumber,productId,locationId,qty,user.id],
+    );
+    const ingredients = await client.query(
+      `select ri.ingredient_id,ri.quantity,r.batch_output,p.cost_price,p.name
+       from recipe_items ri join recipes r on r.id=ri.recipe_id join products p on p.id=ri.ingredient_id
+       where r.id=$1 order by ri.ingredient_id for update of p`,[recipe.rows[0].id],
+    );
+    if (!ingredients.rowCount) throw new Error("This recipe has no ingredients.");
+    let totalCost = 0;
+    for (const item of ingredients.rows) {
+      const used = Number(item.quantity) * qty / Number(item.batch_output);
+      await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,0) on conflict (product_id,location_id) do nothing",[item.ingredient_id,locationId]);
+      const b = await client.query("select quantity from inventory_balances where product_id=$1 and location_id=$2 for update",[item.ingredient_id,locationId]);
+      if (Number(b.rows[0].quantity) < used) throw new Error(`Insufficient ingredient stock: ${item.name}.`);
+      await client.query("update inventory_balances set quantity=quantity-$1,updated_at=now() where product_id=$2 and location_id=$3",[used,item.ingredient_id,locationId]);
+      await client.query("insert into production_consumption (batch_id,ingredient_id,quantity,unit_cost) values ($1,$2,$3,$4)",[batch.rows[0].id,item.ingredient_id,used,item.cost_price]);
+      await client.query("insert into stock_movements (product_id,location_id,movement_type,quantity,unit_cost,reference_type,reference_id,created_by) values ($1,$2,'production_out',$3,$4,'production',$5,$6)",[item.ingredient_id,locationId,used,item.cost_price,batch.rows[0].id,user.id]);
+      totalCost += used * Number(item.cost_price);
+    }
+    const unitCost = totalCost / qty;
+    await client.query("update products set cost_price=$1 where id=$2",[unitCost,productId]);
+    await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,$3) on conflict (product_id,location_id) do update set quantity=inventory_balances.quantity+excluded.quantity,updated_at=now()",[productId,locationId,qty]);
+    await client.query("insert into stock_movements (product_id,location_id,movement_type,quantity,unit_cost,reference_type,reference_id,created_by) values ($1,$2,'production_in',$3,$4,'production',$5,$6)",[productId,locationId,qty,unitCost,batch.rows[0].id,user.id]);
+    await audit(client,user.id,"production.completed","production_batch",batch.rows[0].id,{batchNumber,quantity:qty,totalCost});
+    await client.query("commit");
+  } catch (error) { await client.query("rollback"); throw error; }
+  finally { client.release(); }
+  revalidatePath("/production"); revalidatePath("/inventory"); revalidatePath("/products"); revalidatePath("/");
+}
+
+export async function createRecipe(form: FormData) {
+  const user = await requireManager();
+  const productId = required(form,"product_id");
+  const ingredientId = required(form,"ingredient_id");
+  const batchOutput = amount(form,"batch_output");
+  const ingredientQty = amount(form,"ingredient_quantity");
+  if (batchOutput <= 0 || ingredientQty <= 0 || productId === ingredientId) throw new Error("Check recipe quantities and product selection.");
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const recipe = await client.query(
+      `insert into recipes (product_id,batch_output,output_unit,instructions)
+       values ($1,$2,'piece',$3)
+       on conflict (product_id) do update set batch_output=excluded.batch_output,instructions=excluded.instructions,is_active=true
+       returning id`,[productId,batchOutput,value(form,"instructions") || null],
+    );
+    await client.query("delete from recipe_items where recipe_id=$1",[recipe.rows[0].id]);
+    await client.query("insert into recipe_items (recipe_id,ingredient_id,quantity) values ($1,$2,$3)",[recipe.rows[0].id,ingredientId,ingredientQty]);
+    await audit(client,user.id,"recipe.saved","recipe",recipe.rows[0].id,{productId,ingredientId,batchOutput,ingredientQty});
+    await client.query("commit");
+  } catch(error) { await client.query("rollback"); throw error; }
+  finally { client.release(); }
+  revalidatePath("/production");
+}
+
+export async function createRoute(form: FormData) {
+  const user = await requireManager();
+  const name = required(form,"name");
+  const result = await db.query("insert into delivery_routes (name,description) values ($1,$2) returning id",[name,value(form,"description") || null]);
+  await audit(db,user.id,"route.created","route",result.rows[0].id,{name});
+  revalidatePath("/routes");
+}
+
+export async function assignRouteStop(form: FormData) {
+  await requireManager();
+  await db.query(
+    "insert into route_stops (route_id,customer_id,stop_order,visit_notes) values ($1,$2,$3,$4) on conflict (route_id,customer_id) do update set stop_order=excluded.stop_order,visit_notes=excluded.visit_notes",
+    [required(form,"route_id"),required(form,"customer_id"),Math.max(0,Math.floor(amount(form,"stop_order",false))),value(form,"visit_notes") || null],
+  );
+  revalidatePath("/routes");
+}
+
+export async function recordPayment(form: FormData) {
+  const user = await requireWorkspaceUser();
+  const saleId = required(form,"sale_id");
+  const paymentAmount = amount(form,"amount");
+  if (paymentAmount <= 0) throw new Error("Payment must be greater than zero.");
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const sale = await client.query("select id,customer_id,total,amount_paid,status from sales where id=$1 for update",[saleId]);
+    if (!sale.rowCount || sale.rows[0].status !== "completed") throw new Error("Select a valid completed invoice.");
+    const remaining = Number(sale.rows[0].total)-Number(sale.rows[0].amount_paid);
+    if (paymentAmount > remaining) throw new Error("Payment exceeds the outstanding invoice balance.");
+    await client.query("update sales set amount_paid=amount_paid+$1 where id=$2",[paymentAmount,saleId]);
+    await client.query("insert into payments (payment_number,customer_id,sale_id,amount,method,reference,received_by) values ($1,$2,$3,$4,$5,$6,$7)",
+      [`PAY-${Date.now()}`,sale.rows[0].customer_id,saleId,paymentAmount,value(form,"payment_method") || "cash",value(form,"reference") || null,user.id]);
+    await audit(client,user.id,"payment.received","sale",saleId,{amount:paymentAmount});
+    await client.query("commit");
+  } catch(error) { await client.query("rollback"); throw error; }
+  finally { client.release(); }
+  revalidatePath("/sales"); revalidatePath("/customers"); revalidatePath("/finance"); revalidatePath("/");
+}
