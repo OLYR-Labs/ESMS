@@ -12,7 +12,8 @@ A responsive business management workspace for Elisha Sweets, Sri Lanka. Built w
 - **Production:** recipes with up to eight ingredients, completed batches, ingredient consumption and finished-stock receipt.
 - **Customers:** retail and wholesale accounts, opening balances, credit limits and outstanding balances.
 - **Suppliers:** supplier directory.
-- **Finance:** expense entry, customer collections and supplier settlements.
+- **Expenses Register:** detailed business expense records with category, description, payee/vendor, amount, date, payment method, receipt/reference number and notes; monthly and lifetime totals.
+- **Finance:** customer collections, supplier settlements, expenses and refunds.
 - **Routes:** delivery route creation and customer stop assignment.
 - **Reports:** monthly sales, collections, expenses and estimated gross profit.
 - **Security:** Better Auth sessions, owner/manager permission checks for sensitive writes, server-side database access and audit logs.
@@ -46,7 +47,7 @@ The earlier Better Auth migration and `0001_business_schema.sql` should already 
 
 ## Fresh database setup
 
-For a completely new database, first run `npm run db:auth:migrate`, then apply `0001_business_schema.sql`, followed by migrations 0002, 0003 and 0004 in order. Create the first owner using `npm run create-owner` with the one-time environment variables. Do not put passwords in source files or commit environment files.
+For a completely new database, first run `npm run db:auth:migrate`, then apply `0001_business_schema.sql`, followed by migrations 0002, 0003, 0004 and 0005 in order. Create the first owner using `npm run create-owner` with the one-time environment variables. Do not put passwords in source files or commit environment files.
 
 ## Financial and stock integrity
 
