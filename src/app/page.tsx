@@ -50,7 +50,7 @@ async function getDashboardData() {
   const stats = await db.query<DashboardStats>(`
     select
       coalesce(sum(total) filter (
-        where sale_date::date = (now() at time zone 'Asia/Colombo')::date
+        where (sale_date at time zone 'Asia/Colombo')::date = (now() at time zone 'Asia/Colombo')::date
           and status = 'completed'
       ), 0)::text as today_sales,
       coalesce(sum(total) filter (
@@ -70,10 +70,10 @@ async function getDashboardData() {
       (select count(*)::text from (
         select p.id
         from products p
-        join inventory_balances b on b.product_id = p.id
+        left join inventory_balances b on b.product_id = p.id
         where p.is_active = true
         group by p.id, p.reorder_level
-        having sum(b.quantity) <= p.reorder_level
+        having coalesce(sum(b.quantity), 0) <= p.reorder_level and p.reorder_level > 0
       ) low_stock) as low_stock_count
     from sales
   `);
