@@ -26,7 +26,7 @@ const definitions: Record<string,{title:string;description:string;icon:typeof Wa
   sales:{title:"Sales & invoices",description:"Create invoices, receive payments and follow outstanding balances.",icon:ShoppingBag,query:`
     select s.id::text,s.invoice_number,coalesce(c.name,'Walk-in customer') customer,
     s.sale_type,s.status,s.total::text,s.amount_paid::text,
-    greatest(s.total-s.amount_paid,0)::text outstanding,s.sale_date
+    case when s.status='completed' then greatest(s.total-s.amount_paid,0) else 0 end::text outstanding,s.sale_date
     from sales s left join customers c on c.id=s.customer_id order by s.sale_date desc limit 100`},
   products:{title:"Products & costing",description:"Manage finished goods, raw materials, packaging, prices and unit costs.",icon:Package,query:`
     select p.id::text,p.sku,p.name,p.product_type,p.unit,p.sale_price::text,p.cost_price::text,
