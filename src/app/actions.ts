@@ -158,7 +158,7 @@ export async function createSale(form: FormData) {
     }
     const total = Number((quantity * unitPrice).toFixed(2));
     const paid = paymentMethod === "bill" ? 0 : total;
-    const saleType = "retail";
+    let saleType = "retail";
     let resolvedCustomerId: string | null = null;
 
     if (customerMode === "store") {
@@ -168,6 +168,7 @@ export async function createSale(form: FormData) {
       );
       if (!customer.rowCount) throw new Error("Select a valid active store.");
       resolvedCustomerId = String(customer.rows[0].id);
+      saleType = customer.rows[0].customer_type === "wholesale" ? "wholesale" : "retail";
       if (paymentMethod === "bill") {
         const due = await client.query(
           "select coalesce(sum(total-amount_paid),0)::text due from sales where customer_id=$1 and status='completed'",
