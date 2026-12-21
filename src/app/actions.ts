@@ -68,7 +68,7 @@ export async function createSupplier(form: FormData) {
 }
 
 export async function createExpense(form: FormData) {
-  const user = await requireWorkspaceUser();
+  const user = await requireManager();
   const category = required(form,"category");
   const description = required(form,"description");
   const amountValue = amount(form,"amount");
@@ -133,14 +133,18 @@ export async function createSale(form: FormData) {
     await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,0) on conflict (product_id,location_id) do nothing",[productId,locationId]);
     const balance = await client.query("select quantity from inventory_balances where product_id=$1 and location_id=$2 for update",[productId,locationId]);
     if (Number(balance.rows[0].quantity) < qty) throw new Error(`Insufficient stock. Available: ${balance.rows[0].quantity}.`);
-    if (customerId) {
-      const customer = await client.query("select id from customers where id=$1 and is_active=true",[customerId]);
-      if (!customer.rowCount) throw new Error("Select a valid customer.");
-    }
     const subtotal = qty * unitPrice;
     const total = Math.max(0,subtotal-discount);
     if (discount > subtotal) throw new Error("Discount cannot exceed the subtotal.");
     if (paid > total) throw new Error("Amount paid cannot exceed the invoice total.");
+    if (customerId) {
+      const customer = await client.query("select id,credit_limit,opening_balance from customers where id=$1 and is_active=true for update",[customerId]);
+      if (!customer.rowCount) throw new Error("Select a valid customer.");
+      const due = await client.query("select coalesce(sum(total-amount_paid),0)::text due from sales where customer_id=$1 and status='completed'",[customerId]);
+      const newBalance = Number(customer.rows[0].opening_balance) + Number(due.rows[0].due) + (total-paid);
+      const limit = Number(customer.rows[0].credit_limit);
+      if (newBalance > limit) throw new Error(`This sale would exceed the customer's credit limit of LKR ${limit.toFixed(2)}.`);
+    }
     const invoice = `ES-${new Date().toISOString().slice(0,10).replaceAll("-","")}-${Math.random().toString(36).slice(2,7).toUpperCase()}`;
     const sale = await client.query(
       `insert into sales (invoice_number,customer_id,sale_type,status,subtotal,discount,total,amount_paid,created_by)
@@ -315,11 +319,15 @@ export async function receivePurchase(form: FormData) {
     await client.query("insert into purchase_items (purchase_id,product_id,quantity,unit_cost,line_total) values ($1,$2,$3,$4,$5)",
       [purchase.rows[0].id,productId,qty,unitCost,total]);
     const locationId = location.rows[0].id;
-    await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,$3) on conflict (product_id,location_id) do update set quantity=inventory_balances.quantity+excluded.quantity,updated_at=now()",
-      [productId,locationId,qty]);
+    await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,0) on conflict (product_id,location_id) do nothing",[productId,locationId]);
+    const current = await client.query("select quantity from inventory_balances where product_id=$1 and location_id=$2 for update",[productId,locationId]);
+    const oldQuantity = Number(current.rows[0].quantity);
+    const oldCost = Number((await client.query("select cost_price from products where id=$1",[productId])).rows[0].cost_price);
+    const weightedCost = oldQuantity + qty > 0 ? ((oldQuantity * oldCost) + (qty * unitCost)) / (oldQuantity + qty) : unitCost;
+    await client.query("update inventory_balances set quantity=quantity+$1,updated_at=now() where product_id=$2 and location_id=$3",[qty,productId,locationId]);
     await client.query("insert into stock_movements (product_id,location_id,movement_type,quantity,unit_cost,reference_type,reference_id,created_by) values ($1,$2,'purchase',$3,$4,'purchase',$5,$6)",
       [productId,locationId,qty,unitCost,purchase.rows[0].id,user.id]);
-    await client.query("update products set cost_price=$1 where id=$2",[unitCost,productId]);
+    await client.query("update products set cost_price=$1 where id=$2",[weightedCost,productId]);
     if (paid > 0) await client.query(
       "insert into supplier_payments (payment_number,supplier_id,purchase_id,amount,method,received_by) values ($1,$2,$3,$4,$5,$6)",
       [`SPAY-${Date.now()}`,supplierId,purchase.rows[0].id,paid,value(form,"payment_method") || "cash",user.id],
