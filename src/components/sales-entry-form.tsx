@@ -77,7 +77,7 @@ export default function SalesEntryForm({
             list="esms-sales-stores"
             value={customerName}
             onChange={(event) => chooseCustomer(event.target.value)}
-            placeholder="Type or select a registered store"
+            placeholder="Type the store name (new or existing)"
             autoComplete="off"
             required
             className="w-full rounded-xl border border-[var(--border)] bg-white px-4 py-3 text-sm outline-none transition focus:border-[var(--brand)] focus:ring-2 focus:ring-[#dcefe7]"
@@ -89,7 +89,7 @@ export default function SalesEntryForm({
           </datalist>
           <input type="hidden" name="customer_id" value={customerId} />
           {customerName && !customerId && (
-            <p className="mt-1.5 text-xs text-amber-700">Choose an existing store from the suggestions, or add it under Customers first.</p>
+            <p className="mt-1.5 text-xs text-[#66736d]">New store — it will be created automatically when you complete this sale.</p>
           )}
         </div>
       )}
@@ -160,9 +160,10 @@ export default function SalesEntryForm({
       </div>
 
       <input type="hidden" name="customer_mode" value={customerMode} />
+      <input type="hidden" name="customer_name" value={customerMode === "store" ? customerName : ""} />
       <button
         type="submit"
-        disabled={!productId || !Number.isFinite(qty) || qty <= 0 || !unitPrice || (customerMode === "store" && !customerId) || (paymentMethod === "bill" && customerMode !== "store")}
+        disabled={!productId || !Number.isFinite(qty) || qty <= 0 || !unitPrice || (customerMode === "store" && !customerName.trim()) || (paymentMethod === "bill" && customerMode !== "store")}
         className="inline-flex w-full items-center justify-center rounded-xl bg-[var(--brand)] px-5 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[var(--brand-dark)] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
       >
         Complete Sale
