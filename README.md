@@ -36,9 +36,24 @@ Never commit database URLs, passwords, or authentication secrets.
 ## First owner setup
 1. Complete the database setup above.
 2. Temporarily set `ESMS_ALLOW_SIGNUP=true` in your local environment.
-3. Run `OWNER_NAME="Elisha Sweets Owner" OWNER_EMAIL="your-email@example.com" OWNER_PASSWORD="use-a-unique-strong-password" npm run create-owner`.
+3. On Windows PowerShell, run:
+   ```powershell
+   $env:ESMS_ALLOW_SIGNUP="true"
+   $env:OWNER_NAME="Elisha Sweets Owner"
+   $env:OWNER_EMAIL="your-email@example.com"
+   $env:OWNER_PASSWORD="use-a-unique-strong-password"
+   npm run create-owner
+   Remove-Item Env:ESMS_ALLOW_SIGNUP
+   Remove-Item Env:OWNER_NAME
+   Remove-Item Env:OWNER_EMAIL
+   Remove-Item Env:OWNER_PASSWORD
+   ```
+   On macOS/Linux, run:
+   ```bash
+   ESMS_ALLOW_SIGNUP=true OWNER_NAME="Elisha Sweets Owner" OWNER_EMAIL="your-email@example.com" OWNER_PASSWORD="use-a-unique-strong-password" npm run create-owner
+   ```
 4. The script creates the Better Auth account and assigns the owner role directly in PostgreSQL.
-5. Remove `ESMS_ALLOW_SIGNUP` from your environment and restart the app. Public registration is disabled by default.
+5. Restart the app. Public registration is disabled by default unless `ESMS_ALLOW_SIGNUP=true` is explicitly set.
 6. Later staff accounts must be created through an owner-only, audited user-management workflow (not yet implemented).
 
 ## Database and authorization
