@@ -69,24 +69,24 @@ export async function createSupplier(form: FormData) {
 
 export async function createExpense(form: FormData) {
   const user = await requireManager();
-  const category = required(form,"category");
-  const allowedCategories = ["Raw materials","Packaging","Wages & salaries","Transport & fuel","Vehicle maintenance","Utilities (electricity/water)","Rent","Repairs & maintenance","Equipment","Telephone & internet","Marketing & advertising","Office supplies","Bank charges","Taxes & licences","Meals & refreshments","Other"];
-  if (!allowedCategories.includes(category)) throw new Error("Choose a valid expense category.");
   const description = required(form,"description");
   const amountValue = amount(form,"amount");
   if (amountValue <= 0) throw new Error("Expense must be greater than zero.");
-  const paidTo = required(form,"paid_to");
-  const expenseDate = value(form,"expense_date") || new Date().toISOString().slice(0,10);
-  const paymentMethod = value(form,"payment_method") || "cash";
-  if (!["cash","bank_transfer","card","other"].includes(paymentMethod)) throw new Error("Choose a valid payment method.");
-  const referenceNumber = value(form,"reference_number") || null;
+
+  // Keep everyday expense entry compatible with the core expenses schema.
+  // Category, date and payment method use safe defaults so the form stays simple.
   const result = await db.query(
-    `insert into expenses (expense_number,category,description,amount,expense_date,payment_method,notes,created_by,paid_to,reference_number)
-     values ($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$10) returning id`,
-    [`EXP-${Date.now()}`,category,description,amountValue,expenseDate,paymentMethod,value(form,"notes") || null,user.id,paidTo,referenceNumber],
+    `insert into expenses (expense_number,category,description,amount,expense_date,payment_method,created_by)
+     values ($1,'Other',$2,$3,current_date,'cash',$4) returning id`,
+    [`EXP-${Date.now()}`,description,amountValue,user.id],
   );
-  await audit(db,user.id,"expense.created","expense",result.rows[0].id,{amount:amountValue,category,paidTo,paymentMethod,referenceNumber});
-  revalidatePath("/finance"); revalidatePath("/reports"); revalidatePath("/");
+  await audit(db,user.id,"expense.created","expense",result.rows[0].id,{
+    amount:amountValue,description,category:"Other",paymentMethod:"cash",
+  });
+  revalidatePath("/expenses");
+  revalidatePath("/finance");
+  revalidatePath("/reports");
+  revalidatePath("/");
 }
 
 export async function adjustStock(form: FormData) {
