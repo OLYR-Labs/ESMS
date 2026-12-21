@@ -122,77 +122,124 @@ export async function adjustStock(form: FormData) {
 
 export async function createSale(form: FormData) {
   const user = await requireWorkspaceUser();
-  const paid = amount(form,"amount_paid",false);
-  const customerId = value(form,"customer_id") || null;
-  const discount = amount(form,"discount",false);
-  const items = Array.from({length:10},(_,i)=>({
-    productId:value(form,`product_${i+1}`),
-    quantity:Number(value(form,`quantity_${i+1}`) || 0),
-    unitPrice:Number(value(form,`unit_price_${i+1}`) || 0),
-  })).filter(item=>item.productId);
-  if (!items.length) throw new Error("Add at least one product to the invoice.");
-  if (items.some(item=>!Number.isFinite(item.quantity)||item.quantity<=0||!Number.isFinite(item.unitPrice)||item.unitPrice<=0)) {
-    throw new Error("Every invoice line needs a valid quantity and unit price.");
+  const productId = required(form,"product_id");
+  const quantity = Number(value(form,"quantity"));
+  const customerMode = value(form,"customer_mode") || "store";
+  const customerId = customerMode === "store" ? value(form,"customer_id") : "";
+  const paymentMethod = value(form,"payment_method") || "cash";
+
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new Error("Enter a valid sale quantity.");
   }
-  const subtotal = items.reduce((sum,item)=>sum+item.quantity*item.unitPrice,0);
-  if (discount > subtotal) throw new Error("Discount cannot exceed the subtotal.");
-  const total = subtotal-discount;
-  if (paid > total) throw new Error("Amount paid cannot exceed the invoice total.");
+  if (!["store","walk_in"].includes(customerMode)) {
+    throw new Error("Choose a valid customer type.");
+  }
+  if (customerMode === "store" && !customerId) {
+    throw new Error("Select a registered store, or choose Walk-in customer.");
+  }
+  if (!["cash","bank_transfer","cheque","bill"].includes(paymentMethod)) {
+    throw new Error("Choose a valid payment method.");
+  }
+  if (paymentMethod === "bill" && customerMode !== "store") {
+    throw new Error("Bill sales must be assigned to a registered store.");
+  }
+
   const client = await db.connect();
   try {
     await client.query("begin");
-    const uniqueIds = [...new Set(items.map(item=>item.productId))].sort();
-    const products = new Map<string,{cost_price:string;name:string}>();
-    const location = await client.query("select id from stock_locations where name='Main Warehouse' and is_active=true limit 1");
+    const product = await client.query(
+      "select id,name,sale_price,cost_price from products where id=$1 and product_type='finished' and is_active=true for update",
+      [productId],
+    );
+    if (!product.rowCount) throw new Error("Choose a valid active finished product.");
+    const unitPrice = Number(product.rows[0].sale_price);
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+      throw new Error("Set a selling price for this product in Products before recording a sale.");
+    }
+    const total = Number((quantity * unitPrice).toFixed(2));
+    const paid = paymentMethod === "bill" ? 0 : total;
+    const saleType = "retail";
+    let resolvedCustomerId: string | null = null;
+
+    if (customerMode === "store") {
+      const customer = await client.query(
+        "select id,customer_type,credit_limit,opening_balance from customers where id=$1 and is_active=true for update",
+        [customerId],
+      );
+      if (!customer.rowCount) throw new Error("Select a valid active store.");
+      resolvedCustomerId = String(customer.rows[0].id);
+      if (paymentMethod === "bill") {
+        const due = await client.query(
+          "select coalesce(sum(total-amount_paid),0)::text due from sales where customer_id=$1 and status='completed'",
+          [resolvedCustomerId],
+        );
+        const newBalance = Number(customer.rows[0].opening_balance) + Number(due.rows[0].due) + total;
+        const limit = Number(customer.rows[0].credit_limit);
+        if (newBalance > limit) {
+          throw new Error(`This bill would exceed the store's credit limit of LKR ${limit.toFixed(2)}.`);
+        }
+      }
+    }
+
+    const location = await client.query(
+      "select id from stock_locations where name='Main Warehouse' and is_active=true limit 1",
+    );
     if (!location.rowCount) throw new Error("Main Warehouse is missing.");
-    const locationId = location.rows[0].id as string;
-    for (const productId of uniqueIds) {
-      const product = await client.query("select id,name,cost_price from products where id=$1 and product_type='finished' and is_active=true for update",[productId]);
-      if (!product.rowCount) throw new Error("Choose valid active finished products for the invoice.");
-      products.set(productId,{cost_price:String(product.rows[0].cost_price),name:String(product.rows[0].name)});
-      await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,0) on conflict (product_id,location_id) do nothing",[productId,locationId]);
-      const balance = await client.query("select quantity from inventory_balances where product_id=$1 and location_id=$2 for update",[productId,locationId]);
-      const requested = items.filter(item=>item.productId===productId).reduce((sum,item)=>sum+item.quantity,0);
-      const available = Number(balance.rows[0].quantity);
-      if (available < requested) throw new Error(`Insufficient stock for ${product.rows[0].name}. Available: ${available}.`);
+    const locationId = String(location.rows[0].id);
+    await client.query(
+      "insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,0) on conflict (product_id,location_id) do nothing",
+      [productId,locationId],
+    );
+    const balance = await client.query(
+      "select quantity from inventory_balances where product_id=$1 and location_id=$2 for update",
+      [productId,locationId],
+    );
+    const available = Number(balance.rows[0].quantity);
+    if (available < quantity) {
+      throw new Error(`Insufficient stock for ${product.rows[0].name}. Available: ${available}.`);
     }
-    if (customerId) {
-      const customer = await client.query("select id,credit_limit,opening_balance from customers where id=$1 and is_active=true for update",[customerId]);
-      if (!customer.rowCount) throw new Error("Select a valid customer.");
-      const due = await client.query("select coalesce(sum(total-amount_paid),0)::text due from sales where customer_id=$1 and status='completed'",[customerId]);
-      const newBalance = Number(customer.rows[0].opening_balance)+Number(due.rows[0].due)+(total-paid);
-      const limit = Number(customer.rows[0].credit_limit);
-      if (newBalance > limit) throw new Error(`This sale would exceed the customer's credit limit of LKR ${limit.toFixed(2)}.`);
-    }
+
     const invoice = `ES-${new Date().toISOString().slice(0,10).replaceAll("-","")}-${Math.random().toString(36).slice(2,7).toUpperCase()}`;
     const sale = await client.query(
       `insert into sales (invoice_number,customer_id,sale_type,status,subtotal,discount,total,amount_paid,created_by)
-       values ($1,$2,$3,'completed',$4,$5,$6,$7,$8) returning id`,
-      [invoice,customerId,value(form,"sale_type") || "retail",subtotal,discount,total,paid,user.id],
+       values ($1,$2,$3,'completed',$4,0,$4,$5,$6) returning id`,
+      [invoice,resolvedCustomerId,saleType,total,paid,user.id],
     );
-    for (const item of items) {
-      const product = products.get(item.productId)!;
-      const lineSubtotal = item.quantity*item.unitPrice;
-      const lineDiscount = subtotal>0 ? discount*(lineSubtotal/subtotal) : 0;
-      const lineTotal = lineSubtotal-lineDiscount;
-      await client.query("insert into sale_items (sale_id,product_id,quantity,unit_price,unit_cost,line_total) values ($1,$2,$3,$4,$5,$6)",
-        [sale.rows[0].id,item.productId,item.quantity,item.unitPrice,product.cost_price,lineTotal]);
-      await client.query("insert into stock_movements (product_id,location_id,movement_type,quantity,unit_cost,reference_type,reference_id,created_by) values ($1,$2,'sale',$3,$4,'sale',$5,$6)",
-        [item.productId,locationId,item.quantity,product.cost_price,sale.rows[0].id,user.id]);
-    }
-    for (const productId of uniqueIds) {
-      const requested = items.filter(item=>item.productId===productId).reduce((sum,item)=>sum+item.quantity,0);
-      await client.query("update inventory_balances set quantity=quantity-$1,updated_at=now() where product_id=$2 and location_id=$3",[requested,productId,locationId]);
-    }
-    if (paid > 0) await client.query(
-      "insert into payments (payment_number,customer_id,sale_id,amount,method,received_by) values ($1,$2,$3,$4,$5,$6)",
-      [`PAY-${Date.now()}`,customerId,sale.rows[0].id,paid,value(form,"payment_method") || "cash",user.id],
+    await client.query(
+      "insert into sale_items (sale_id,product_id,quantity,unit_price,unit_cost,line_total) values ($1,$2,$3,$4,$5,$6)",
+      [sale.rows[0].id,productId,quantity,unitPrice,product.rows[0].cost_price,total],
     );
-    await audit(client,user.id,"sale.completed","sale",sale.rows[0].id,{invoice,total,paid,lineCount:items.length});
+    await client.query(
+      "update inventory_balances set quantity=quantity-$1,updated_at=now() where product_id=$2 and location_id=$3",
+      [quantity,productId,locationId],
+    );
+    await client.query(
+      "insert into stock_movements (product_id,location_id,movement_type,quantity,unit_cost,reference_type,reference_id,created_by) values ($1,$2,'sale',$3,$4,'sale',$5,$6)",
+      [productId,locationId,quantity,product.rows[0].cost_price,sale.rows[0].id,user.id],
+    );
+    if (paid > 0) {
+      await client.query(
+        "insert into payments (payment_number,customer_id,sale_id,amount,method,received_by) values ($1,$2,$3,$4,$5,$6)",
+        [`PAY-${Date.now()}`,resolvedCustomerId,sale.rows[0].id,paid,paymentMethod,user.id],
+      );
+    }
+    await audit(client,user.id,"sale.completed","sale",sale.rows[0].id,{
+      invoice,total,paid,lineCount:1,productId,quantity,unitPrice,paymentMethod,
+      customerId:resolvedCustomerId,customerMode,
+    });
     await client.query("commit");
-  } catch (error) { await client.query("rollback"); throw error; }
-  finally { client.release(); }
-  revalidatePath("/"); revalidatePath("/sales"); revalidatePath("/inventory"); revalidatePath("/customers"); revalidatePath("/reports");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+  revalidatePath("/");
+  revalidatePath("/sales");
+  revalidatePath("/inventory");
+  revalidatePath("/customers");
+  revalidatePath("/finance");
+  revalidatePath("/reports");
 }
 
 export async function createProductionBatch(form: FormData) {
