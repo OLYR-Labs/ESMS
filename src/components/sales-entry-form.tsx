@@ -155,7 +155,7 @@ export default function SalesEntryForm({
           {customerMode === "store" && <option value="bill">Bill (pay later)</option>}
         </select>
         {paymentMethod === "bill" && (
-          <p className="mt-1.5 text-xs text-[#66736d]">This sale will be added to the selected store's outstanding balance. No payment will be recorded today.</p>
+          <p className="mt-1.5 text-xs text-[#66736d]">This sale will be added to the selected store&apos;s outstanding balance. No payment will be recorded today.</p>
         )}
       </div>
 
