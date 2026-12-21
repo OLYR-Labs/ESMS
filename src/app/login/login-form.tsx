@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -17,12 +17,11 @@ export default function LoginForm() {
     setLoading(true);
 
     try {
-      const supabase = createClient();
-      const { error: signInError } = await supabase.auth.signInWithPassword({
+      const result = await authClient.signIn.email({
         email: email.trim(),
         password,
       });
-      if (signInError) throw signInError;
+      if (result.error) throw new Error(result.error.message || "Unable to sign in.");
       router.replace("/");
       router.refresh();
     } catch (err) {
