@@ -233,6 +233,12 @@ export async function createRecipe(form: FormData) {
   const client = await db.connect();
   try {
     await client.query("begin");
+    const finished = await client.query("select id from products where id=$1 and product_type='finished' and is_active=true for update",[productId]);
+    if (!finished.rowCount) throw new Error("Choose an active finished product for this recipe.");
+    for (const ingredient of ingredients) {
+      const validIngredient = await client.query("select id from products where id=$1 and product_type in ('raw_material','packaging') and is_active=true",[ingredient.id]);
+      if (!validIngredient.rowCount) throw new Error("Recipe ingredients must be active raw materials or packaging items.");
+    }
     const recipe = await client.query(
       `insert into recipes (product_id,batch_output,output_unit,instructions)
        values ($1,$2,'piece',$3)
