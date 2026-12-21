@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "create-owner": "tsx scripts/create-owner.ts",
+    "db:auth:migrate": "npx auth@latest migrate"
   },
   "dependencies": {
     "better-auth": "^1.4.18",
