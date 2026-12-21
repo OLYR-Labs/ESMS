@@ -284,3 +284,49 @@ export async function recordPayment(form: FormData) {
   finally { client.release(); }
   revalidatePath("/sales"); revalidatePath("/customers"); revalidatePath("/finance"); revalidatePath("/");
 }
+
+export async function receivePurchase(form: FormData) {
+  const user = await requireManager();
+  const supplierId = value(form,"supplier_id") || null;
+  const productId = required(form,"product_id");
+  const qty = amount(form,"quantity");
+  const unitCost = amount(form,"unit_cost");
+  const paid = amount(form,"amount_paid",false);
+  if (qty <= 0) throw new Error("Purchase quantity must be greater than zero.");
+  const total = qty * unitCost;
+  if (paid > total) throw new Error("Amount paid cannot exceed the purchase total.");
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const product = await client.query("select id from products where id=$1 and is_active=true for update",[productId]);
+    if (!product.rowCount) throw new Error("Select a valid active product.");
+    if (supplierId) {
+      const supplier = await client.query("select id from suppliers where id=$1 and is_active=true",[supplierId]);
+      if (!supplier.rowCount) throw new Error("Select a valid supplier.");
+    }
+    const location = await client.query("select id from stock_locations where name='Main Warehouse' and is_active=true limit 1");
+    if (!location.rowCount) throw new Error("Main Warehouse is missing.");
+    const purchaseNumber = `PUR-${Date.now()}`;
+    const purchase = await client.query(
+      `insert into purchases (purchase_number,supplier_id,status,subtotal,total,amount_paid,created_by)
+       values ($1,$2,'received',$3,$3,$4,$5) returning id`,
+      [purchaseNumber,supplierId,total,paid,user.id],
+    );
+    await client.query("insert into purchase_items (purchase_id,product_id,quantity,unit_cost,line_total) values ($1,$2,$3,$4,$5)",
+      [purchase.rows[0].id,productId,qty,unitCost,total]);
+    const locationId = location.rows[0].id;
+    await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,$3) on conflict (product_id,location_id) do update set quantity=inventory_balances.quantity+excluded.quantity,updated_at=now()",
+      [productId,locationId,qty]);
+    await client.query("insert into stock_movements (product_id,location_id,movement_type,quantity,unit_cost,reference_type,reference_id,created_by) values ($1,$2,'purchase',$3,$4,'purchase',$5,$6)",
+      [productId,locationId,qty,unitCost,purchase.rows[0].id,user.id]);
+    await client.query("update products set cost_price=$1 where id=$2",[unitCost,productId]);
+    if (paid > 0) await client.query(
+      "insert into supplier_payments (payment_number,supplier_id,purchase_id,amount,method,received_by) values ($1,$2,$3,$4,$5,$6)",
+      [`SPAY-${Date.now()}`,supplierId,purchase.rows[0].id,paid,value(form,"payment_method") || "cash",user.id],
+    );
+    await audit(client,user.id,"purchase.received","purchase",purchase.rows[0].id,{purchaseNumber,total,paid,quantity:qty});
+    await client.query("commit");
+  } catch(error) { await client.query("rollback"); throw error; }
+  finally { client.release(); }
+  revalidatePath("/purchases"); revalidatePath("/inventory"); revalidatePath("/products"); revalidatePath("/finance"); revalidatePath("/");
+}
