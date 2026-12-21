@@ -10,6 +10,7 @@ Branch: `release/esms-complete`
 - Weighted-average product cost on supplier receipts.
 - Recipes with up to eight ingredients and production batch completion.
 - Full-invoice return workflow with stock restoration and refund records.
+- Dedicated Expenses Register with expense categories, payee/vendor, description, amount, date, payment method, receipt/reference number, notes, and month-to-date/all-time totals.
 - Monthly sales, collections, expense and estimated gross-profit reporting.
 - Session-aware sign-out, server-side role checks, loading and error states.
 
@@ -18,6 +19,7 @@ Apply these SQL files to the same Neon database, in order:
 1. `db/migrations/0002_operational_core.sql`
 2. `db/migrations/0003_purchasing.sql`
 3. `db/migrations/0004_sales_returns.sql`
+4. `db/migrations/0005_expense_register.sql`
 
 The existing Better Auth schema and `0001_business_schema.sql` must already be present.
 
