@@ -1,6 +1,6 @@
-import "server-only";
+
 import { betterAuth } from "better-auth";
-import { db } from "@/lib/db";
+import { db } from "./db";
 
 const secret = process.env.BETTER_AUTH_SECRET;
 const baseURL = process.env.BETTER_AUTH_URL;
