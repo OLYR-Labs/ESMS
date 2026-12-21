@@ -125,7 +125,7 @@ export async function createSale(form: FormData) {
   const client = await db.connect();
   try {
     await client.query("begin");
-    const product = await client.query("select id,name,cost_price,sale_price from products where id=$1 and is_active=true for update",[productId]);
+    const product = await client.query("select id,name,cost_price,sale_price from products where id=$1 and product_type='finished' and is_active=true for update",[productId]);
     if (!product.rowCount) throw new Error("Select a valid active product.");
     const location = await client.query("select id from stock_locations where name='Main Warehouse' and is_active=true limit 1");
     if (!location.rowCount) throw new Error("Main Warehouse is missing.");
@@ -343,4 +343,47 @@ export async function receivePurchase(form: FormData) {
   } catch(error) { await client.query("rollback"); throw error; }
   finally { client.release(); }
   revalidatePath("/purchases"); revalidatePath("/inventory"); revalidatePath("/products"); revalidatePath("/finance"); revalidatePath("/");
+}
+
+export async function returnSale(form: FormData) {
+  const user = await requireManager();
+  const saleId = required(form,"sale_id");
+  const reason = required(form,"reason");
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const sale = await client.query("select id,invoice_number,total,amount_paid,status from sales where id=$1 for update",[saleId]);
+    if (!sale.rowCount || sale.rows[0].status !== "completed") throw new Error("Only completed invoices can be returned.");
+    const existing = await client.query("select id from sale_returns where sale_id=$1",[saleId]);
+    if (existing.rowCount) throw new Error("This invoice already has a recorded return.");
+    const items = await client.query("select id,product_id,quantity,unit_price,unit_cost,line_total from sale_items where sale_id=$1",[saleId]);
+    if (!items.rowCount) throw new Error("This invoice has no sale items to return.");
+    const location = await client.query("select id from stock_locations where name='Main Warehouse' and is_active=true limit 1");
+    if (!location.rowCount) throw new Error("Main Warehouse is missing.");
+    const locationId = location.rows[0].id;
+    const returnNumber = "RET-" + Date.now();
+    const returnTotal = Number(sale.rows[0].total);
+    const returned = await client.query(
+      "insert into sale_returns (return_number,sale_id,reason,total,created_by) values ($1,$2,$3,$4,$5) returning id",
+      [returnNumber,saleId,reason,returnTotal,user.id],
+    );
+    for (const item of items.rows) {
+      await client.query("insert into inventory_balances (product_id,location_id,quantity) values ($1,$2,0) on conflict (product_id,location_id) do nothing",[item.product_id,locationId]);
+      await client.query("update inventory_balances set quantity=quantity+$1,updated_at=now() where product_id=$2 and location_id=$3",[item.quantity,item.product_id,locationId]);
+      await client.query("insert into sale_return_items (return_id,sale_item_id,product_id,quantity,unit_price,unit_cost,line_total) values ($1,$2,$3,$4,$5,$6,$7)",
+        [returned.rows[0].id,item.id,item.product_id,item.quantity,item.unit_price,item.unit_cost,item.line_total]);
+      await client.query("insert into stock_movements (product_id,location_id,movement_type,quantity,unit_cost,reference_type,reference_id,created_by) values ($1,$2,'sale_return',$3,$4,'sale_return',$5,$6)",
+        [item.product_id,locationId,item.quantity,item.unit_cost,returned.rows[0].id,user.id]);
+    }
+    await client.query("update sales set status='returned' where id=$1",[saleId]);
+    const refundAmount = Number(sale.rows[0].amount_paid);
+    if (refundAmount > 0) await client.query(
+      "insert into refunds (refund_number,sale_id,sale_return_id,amount,method,created_by) values ($1,$2,$3,$4,$5,$6)",
+      ["REF-" + Date.now(),saleId,returned.rows[0].id,refundAmount,value(form,"refund_method") || "cash",user.id],
+    );
+    await audit(client,user.id,"sale.returned","sale",saleId,{returnNumber,reason,refundAmount});
+    await client.query("commit");
+  } catch(error) { await client.query("rollback"); throw error; }
+  finally { client.release(); }
+  revalidatePath("/sales"); revalidatePath("/inventory"); revalidatePath("/customers"); revalidatePath("/finance"); revalidatePath("/reports"); revalidatePath("/");
 }
