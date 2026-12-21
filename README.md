@@ -20,7 +20,7 @@ A production-oriented business management platform for Elisha Sweets, Sri Lanka.
 2. Install dependencies: `npm install`.
 3. Copy `.env.example` to `.env.local`.
 4. Set `DATABASE_URL` to the Neon pooled connection string, `BETTER_AUTH_SECRET` to a cryptographically random secret of at least 32 characters, and `BETTER_AUTH_URL` to the app's origin.
-5. Run `npm run db:auth:migrate` to create the Better Auth tables using its schema-aware migration tool.
+5. Run `npm run db:auth:migrate` to create the Better Auth tables from the current auth configuration.
 6. Run the SQL in `db/migrations/0001_business_schema.sql` against the same Neon database.
 7. Create the first owner account using the one-time bootstrap procedure below.
 8. Start the app with `npm run dev`.
