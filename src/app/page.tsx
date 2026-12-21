@@ -243,7 +243,8 @@ export default async function Home() {
         </main>
 
         <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[var(--border)] bg-white/95 px-1 py-2 backdrop-blur lg:hidden">
-          {navigation.slice(0,5).map(({label,href,icon:Icon}) => <Link key={label} href={href} className={`flex flex-col items-center gap-1 py-1 text-[10px] ${label === "Overview" ? "font-semibold text-[var(--brand)]" : "text-[var(--muted)]"}`}><Icon size={18}/>{label}</Link>)}
+          {navigation.filter(({label})=>["Overview","Sales","Products","Inventory"].includes(label)).map(({label,href,icon:Icon}) => <Link key={label} href={href} className={`flex flex-col items-center gap-1 py-1 text-[10px] ${label === "Overview" ? "font-semibold text-[var(--brand)]" : "text-[var(--muted)]"}`}><Icon size={18}/>{label}</Link>)}
+          <Link href="/more" className="flex flex-col items-center gap-1 py-1 text-[10px] text-[var(--muted)]"><Plus size={18}/>More</Link>
         </nav>
       </div>
     </div>
