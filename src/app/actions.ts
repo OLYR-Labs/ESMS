@@ -125,7 +125,7 @@ export async function createSale(form: FormData) {
   const productId = required(form,"product_id");
   const quantity = Number(value(form,"quantity"));
   const customerMode = value(form,"customer_mode") || "store";
-  const customerId = customerMode === "store" ? value(form,"customer_id") : "";
+  const customerName = customerMode === "store" ? required(form,"customer_name") : "";
   const paymentMethod = value(form,"payment_method") || "cash";
 
   if (!Number.isFinite(quantity) || quantity <= 0) {
@@ -133,9 +133,6 @@ export async function createSale(form: FormData) {
   }
   if (!["store","walk_in"].includes(customerMode)) {
     throw new Error("Choose a valid customer type.");
-  }
-  if (customerMode === "store" && !customerId) {
-    throw new Error("Select a registered store, or choose Walk-in customer.");
   }
   if (!["cash","bank_transfer","cheque","bill"].includes(paymentMethod)) {
     throw new Error("Choose a valid payment method.");
@@ -162,11 +159,21 @@ export async function createSale(form: FormData) {
     let resolvedCustomerId: string | null = null;
 
     if (customerMode === "store") {
-      const customer = await client.query(
-        "select id,customer_type,credit_limit,opening_balance from customers where id=$1 and is_active=true for update",
-        [customerId],
+      // Serialize same-name lookups so simultaneous first sales do not create duplicate stores.
+      await client.query("select pg_advisory_xact_lock(hashtextextended(lower(trim($1)),0))",[customerName]);
+      let customer = await client.query(
+        "select id,customer_type,credit_limit,opening_balance from customers where lower(trim(name))=lower(trim($1)) and is_active=true order by created_at limit 1 for update",
+        [customerName],
       );
-      if (!customer.rowCount) throw new Error("Select a valid active store.");
+      if (!customer.rowCount) {
+        customer = await client.query(
+          "insert into customers (name,customer_type) values ($1,'wholesale') returning id,customer_type,credit_limit,opening_balance",
+          [customerName],
+        );
+        await audit(client,user.id,"customer.created","customer",customer.rows[0].id,{
+          name:customerName,source:"sale_entry",
+        });
+      }
       resolvedCustomerId = String(customer.rows[0].id);
       saleType = customer.rows[0].customer_type === "wholesale" ? "wholesale" : "retail";
       if (paymentMethod === "bill") {
@@ -177,7 +184,7 @@ export async function createSale(form: FormData) {
         const newBalance = Number(customer.rows[0].opening_balance) + Number(due.rows[0].due) + total;
         const limit = Number(customer.rows[0].credit_limit);
         if (newBalance > limit) {
-          throw new Error(`This bill would exceed the store's credit limit of LKR ${limit.toFixed(2)}.`);
+          throw new Error("This bill would exceed the store's credit limit of LKR " + limit.toFixed(2) + ". Set its credit limit in Customers first.");
         }
       }
     }
