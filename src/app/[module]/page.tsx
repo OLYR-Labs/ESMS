@@ -114,7 +114,7 @@ export default async function ModulePage({params}:{params:Promise<{module:string
   const {module}=await params;
   const definition=definitions[module];
   if(!definition) notFound();
-  const [result,products,customers,routes,expenseSummary]=await Promise.all([
+  const [result,productsResult,customersResult,routesResult,expenseSummary]=await Promise.all([
     db.query<Row>(definition.query),
     db.query<{id:string;name:string;sale_price:string;product_type:string}>("select id,name,sale_price::text,product_type from products where is_active=true order by name"),
     db.query<{id:string;name:string}>("select id,name from customers where is_active=true order by name"),
@@ -126,6 +126,9 @@ export default async function ModulePage({params}:{params:Promise<{module:string
       from expenses`),
   ]);
   const rows=result.rows;
+  const products=productsResult.rows;
+  const customers=customersResult.rows;
+  const routes=routesResult.rows;
   const Icon=definition.icon;
   return <div className="min-h-screen pb-24 lg:pb-8">
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-[var(--border)] bg-white lg:flex">
