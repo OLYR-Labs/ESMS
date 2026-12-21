@@ -19,6 +19,7 @@ export const auth = betterAuth({
   trustedOrigins: [baseURL],
   emailAndPassword: {
     enabled: true,
+    disableSignUp: process.env.ESMS_ALLOW_SIGNUP !== "true",
     minPasswordLength: 12,
     maxPasswordLength: 128,
   },
