@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "create-owner": "tsx scripts/create-owner.ts",
-    "db:auth:migrate": "npx auth@latest migrate"
+    "db:auth:migrate": "npx auth@latest migrate --config src/lib/auth.ts --yes",
+    "db:auth:check": "npx auth@latest check --config src/lib/auth.ts"
   },
   "dependencies": {
     "better-auth": "^1.4.18",
