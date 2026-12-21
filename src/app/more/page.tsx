@@ -9,7 +9,8 @@ const links=[
   {name:"Production",href:"/production",detail:"Recipes and production batches",icon:Factory},
   {name:"Customers & stores",href:"/customers",detail:"Wholesale and retail accounts",icon:Users},
   {name:"Suppliers",href:"/suppliers",detail:"Supplier directory",icon:Truck},
-  {name:"Finance",href:"/finance",detail:"Expenses and invoice payments",icon:Wallet},
+  {name:"Expenses",href:"/expenses",detail:"Record every business expense and where money goes",icon:Wallet},
+  {name:"Finance",href:"/finance",detail:"Customer receipts, supplier settlements and refunds",icon:Wallet},
   {name:"Delivery routes",href:"/routes",detail:"Shop visits and delivery stops",icon:Route},
   {name:"Reports",href:"/reports",detail:"Sales, costs and profitability",icon:ChartNoAxesCombined},
 ];
