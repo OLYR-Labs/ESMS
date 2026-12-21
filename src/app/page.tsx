@@ -43,6 +43,7 @@ const navigation = [
   { label: "Inventory", href: "/inventory", icon: Boxes },
   { label: "Production", href: "/production", icon: Factory },
   { label: "Customers", href: "/customers", icon: Users },
+  { label: "Suppliers", href: "/suppliers", icon: Truck },
   { label: "Finance", href: "/finance", icon: Wallet },
   { label: "Routes", href: "/routes", icon: Route },
   { label: "Reports", href: "/reports", icon: Activity },
