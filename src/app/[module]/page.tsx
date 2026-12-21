@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
-  Activity, ArrowLeft, Boxes, ChartNoAxesCombined, ClipboardList, CreditCard,
+  Activity, ArrowLeft, Boxes, ChartNoAxesCombined, ClipboardList,
   Factory, Package, Plus, Route, ShoppingBag, Truck, Users, Wallet,
 } from "lucide-react";
 import { db } from "@/lib/db";
