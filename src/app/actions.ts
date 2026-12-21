@@ -217,10 +217,15 @@ export async function createProductionBatch(form: FormData) {
 export async function createRecipe(form: FormData) {
   const user = await requireManager();
   const productId = required(form,"product_id");
-  const ingredientId = required(form,"ingredient_id");
   const batchOutput = amount(form,"batch_output");
-  const ingredientQty = amount(form,"ingredient_quantity");
-  if (batchOutput <= 0 || ingredientQty <= 0 || productId === ingredientId) throw new Error("Check recipe quantities and product selection.");
+  const ingredients = Array.from({length:8},(_,i)=>({
+    id:value(form,`ingredient_${i+1}`),
+    quantity:Number(value(form,`quantity_${i+1}`) || 0),
+  })).filter(item=>item.id && item.quantity>0);
+  if (batchOutput <= 0 || !ingredients.length || ingredients.some(item=>item.id===productId || !Number.isFinite(item.quantity))) {
+    throw new Error("Add at least one valid ingredient and check all recipe quantities.");
+  }
+  if (new Set(ingredients.map(item=>item.id)).size !== ingredients.length) throw new Error("Each ingredient can only appear once in a recipe.");
   const client = await db.connect();
   try {
     await client.query("begin");
@@ -231,8 +236,10 @@ export async function createRecipe(form: FormData) {
        returning id`,[productId,batchOutput,value(form,"instructions") || null],
     );
     await client.query("delete from recipe_items where recipe_id=$1",[recipe.rows[0].id]);
-    await client.query("insert into recipe_items (recipe_id,ingredient_id,quantity) values ($1,$2,$3)",[recipe.rows[0].id,ingredientId,ingredientQty]);
-    await audit(client,user.id,"recipe.saved","recipe",recipe.rows[0].id,{productId,ingredientId,batchOutput,ingredientQty});
+    for (const ingredient of ingredients) {
+      await client.query("insert into recipe_items (recipe_id,ingredient_id,quantity) values ($1,$2,$3)",[recipe.rows[0].id,ingredient.id,ingredient.quantity]);
+    }
+    await audit(client,user.id,"recipe.saved","recipe",recipe.rows[0].id,{productId,batchOutput,ingredients});
     await client.query("commit");
   } catch(error) { await client.query("rollback"); throw error; }
   finally { client.release(); }
