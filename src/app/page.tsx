@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import SignOutButton from "@/components/sign-out-button";
 
 type DashboardStats = {
   today_sales: string;
@@ -164,7 +165,7 @@ export default async function Home() {
           </div>
           <div className="flex items-center gap-3">
             <span className="hidden text-xs text-[var(--muted)] sm:block">{today}</span>
-            <div className="grid size-9 place-items-center rounded-full bg-[#edf5f1] text-sm font-semibold text-[var(--brand)]">{displayName.slice(0,1).toUpperCase()}</div>
+            <div className="grid size-9 place-items-center rounded-full bg-[#edf5f1] text-sm font-semibold text-[var(--brand)]">{displayName.slice(0,1).toUpperCase()}</div><SignOutButton/>
           </div>
         </header>
 
