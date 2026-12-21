@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Activity, ArrowUpRight, Boxes, ChartNoAxesCombined, Factory, Package, Route, ShoppingBag, Truck, Users, Wallet } from "lucide-react";
+import { ArrowUpRight, Boxes, ChartNoAxesCombined, Factory, Package, Route, ShoppingBag, Truck, Users, Wallet } from "lucide-react";
 
 const links=[
   {name:"Sales",href:"/sales",detail:"Invoices and collections",icon:ShoppingBag},
