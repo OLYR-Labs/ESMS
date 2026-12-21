@@ -12,7 +12,6 @@ export async function proxy(request: NextRequest) {
   }
 
   if (session && !session.user.isActive) {
-    await auth.api.signOut({ headers: request.headers });
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.search = "";
